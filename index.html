@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ragdoll</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+      :root {
+        --bg:          #0a0a0f;
+        --surface:     rgba(255,255,255,0.06);
+        --surface-hi:  rgba(255,255,255,0.10);
+        --border:      rgba(255,255,255,0.08);
+        --border-hi:   rgba(255,255,255,0.18);
+        --accent:      #f97316;
+        --accent-dim:  rgba(249,115,22,0.18);
+        --accent-glow: rgba(249,115,22,0.35);
+        --text:        rgba(255,255,255,0.90);
+        --text-muted:  rgba(255,255,255,0.38);
+        --font-ui:     'Space Grotesk', system-ui, sans-serif;
+        --font-mono:   'JetBrains Mono', monospace;
+        --radius-pill: 999px;
+        --radius-md:   12px;
+        --radius-sm:   8px;
+      }
+
+      html, body {
+        width: 100%; height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-ui);
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      /* ── Canvas ─────────────────────────────────────── */
+      #canvas-container {
+        position: fixed;
+        inset: 0;
+        cursor: crosshair;
+      }
+      #canvas-container canvas {
+        display: block;
+        width: 100% !important;
+        height: 100% !important;
+      }
+
+      /* ── Loading screen ──────────────────────────────── */
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 20px;
+        background: var(--bg);
+        z-index: 100;
+      }
+
+      .spinner {
+        width: 36px;
+        height: 36px;
+        border: 2px solid var(--border);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      .loading-label {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        color: var(--text-muted);
+        letter-spacing: 0.08em;
+      }
+
+      /* ── Error screen ────────────────────────────────── */
+      #error {
+        display: none;
+        position: fixed;
+        inset: 0;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background: var(--bg);
+        z-index: 100;
+      }
+
+      .error-title {
+        font-size: 18px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .error-sub {
+        font-size: 14px;
+        color: var(--text-muted);
+      }
+
+      #reload-btn {
+        margin-top: 8px;
+        padding: 10px 24px;
+        background: var(--accent);
+        color: #fff;
+        border: none;
+        border-radius: var(--radius-sm);
+        font-family: var(--font-ui);
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: opacity 0.15s;
+      }
+      #reload-btn:hover { opacity: 0.85; }
+
+      /* ── Game UI ─────────────────────────────────────── */
+      #ui {
+        display: none;
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 10;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 20px 24px 32px;
+      }
+
+      /* ── Top bar ─────────────────────────────────────── */
+      #top-bar {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+      }
+
+      .wordmark {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        color: rgba(255,255,255,0.55);
+        text-transform: uppercase;
+      }
+
+      .wordmark span {
+        color: var(--accent);
+      }
+
+      #reset-hint {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        padding: 5px 10px;
+        border-radius: var(--radius-sm);
+        letter-spacing: 0.06em;
+        transition: color 0.15s, border-color 0.15s, background 0.15s;
+      }
+
+      #reset-hint.flash {
+        color: var(--accent);
+        border-color: var(--accent-glow);
+        background: var(--accent-dim);
+      }
+
+      /* ── Drag hint ───────────────────────────────────── */
+      #drag-hint {
+        position: absolute;
+        top: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        color: var(--accent);
+        opacity: 0.7;
+        pointer-events: none;
+        transition: opacity 0.6s ease;
+        white-space: nowrap;
+      }
+
+      #drag-hint.hidden {
+        opacity: 0;
+      }
+
+      /* ── Bottom toolbar ──────────────────────────────── */
+      #toolbar {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        background: rgba(10,10,16,0.80);
+        backdrop-filter: blur(24px) saturate(160%);
+        -webkit-backdrop-filter: blur(24px) saturate(160%);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-pill);
+        padding: 6px 6px;
+        box-shadow:
+          0 12px 40px rgba(0,0,0,0.7),
+          0 0 0 1px rgba(255,255,255,0.04) inset;
+      }
+
+      .weapon-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        width: 78px;
+        min-height: 58px;
+        padding: 8px 6px 7px;
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: calc(var(--radius-pill) - 4px);
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          border-color 0.15s ease,
+          transform 0.1s ease,
+          box-shadow 0.15s ease;
+        color: var(--text-muted);
+        font-family: var(--font-ui);
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .weapon-btn:hover {
+        background: var(--surface-hi);
+        color: rgba(255,255,255,0.75);
+        transform: translateY(-2px);
+      }
+
+      .weapon-btn.active {
+        background: var(--accent-dim);
+        border-color: rgba(249,115,22,0.5);
+        color: var(--accent);
+        box-shadow:
+          0 0 16px rgba(249,115,22,0.25),
+          0 0 0 1px rgba(249,115,22,0.15) inset;
+      }
+
+      .weapon-btn.active:hover {
+        transform: translateY(-2px);
+      }
+
+      .weapon-btn:active {
+        transform: translateY(0) scale(0.96);
+        transition-duration: 0.06s;
+      }
+
+      .weapon-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+      }
+
+      .weapon-icon svg {
+        width: 22px;
+        height: 22px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        transition: stroke 0.15s;
+      }
+
+      .toolbar-divider {
+        width: 1px;
+        height: 30px;
+        background: var(--border);
+        flex-shrink: 0;
+        margin: 0 2px;
+      }
+
+      /* cursor while dragging */
+      body.dragging #canvas-container { cursor: grabbing; }
+
+      /* tooltip */
+      [data-tip] { position: relative; }
+      [data-tip]::after {
+        content: attr(data-tip);
+        position: absolute;
+        bottom: calc(100% + 10px);
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(14,14,22,0.96);
+        color: rgba(255,255,255,0.80);
+        font-size: 11px;
+        font-family: var(--font-mono);
+        white-space: nowrap;
+        padding: 5px 9px;
+        border-radius: 6px;
+        border: 1px solid var(--border-hi);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.12s;
+        letter-spacing: 0.04em;
+      }
+      [data-tip]:hover::after { opacity: 1; }
+    </style>
+  </head>
+  <body>
+
+    <div id="canvas-container"></div>
+
+    <div id="loading">
+      <div class="spinner"></div>
+      <div class="loading-label">INITIALIZING PHYSICS</div>
+    </div>
+
+    <div id="error">
+      <div class="error-title">Physics failed to load</div>
+      <div class="error-sub">WebAssembly may be blocked by your browser</div>
+      <button id="reload-btn">Reload</button>
+    </div>
+
+    <div id="ui">
+      <div id="drag-hint">drag to grab &nbsp;·&nbsp; click to hit</div>
+      <div id="top-bar">
+        <div class="wordmark">RAG<span>DOLL</span></div>
+        <div id="reset-hint">R — RESET</div>
+      </div>
+
+      <div id="toolbar" role="toolbar" aria-label="Weapon selection">
+
+        <button class="weapon-btn" data-weapon="fist"
+          data-tip="Light punch · 300 N·s"
+          aria-label="Fists" aria-pressed="true">
+          <div class="weapon-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 11.5V8a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v1"/>
+              <path d="M14 9.5V7a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v4"/>
+              <path d="M10 10.5V8a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v6a7 7 0 0 0 7 7h1a5 5 0 0 0 5-5v-4.5a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2"/>
+            </svg>
+          </div>
+          FISTS
+        </button>
+
+        <div class="toolbar-divider" role="separator"></div>
+
+        <button class="weapon-btn" data-weapon="bat"
+          data-tip="Heavy smash · 800 N·s"
+          aria-label="Bat" aria-pressed="false">
+          <div class="weapon-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 19L15 9"/>
+              <path d="M15 9c.8-.8 3.5-1 4.5 0s.8 3.7 0 4.5L15 9z"/>
+              <circle cx="5.5" cy="18.5" r="1.5"/>
+            </svg>
+          </div>
+          BAT
+        </button>
+
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
